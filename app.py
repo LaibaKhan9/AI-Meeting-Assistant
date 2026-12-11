@@ -5,22 +5,36 @@ import json
 from dotenv import load_dotenv
 from groq import Groq
 
-# Load API key
+# Load API key from local .env file
 load_dotenv()
+
+# Get API key from local environment or Streamlit Cloud
 api_key = os.getenv("GROQ_API_KEY")
+
+if not api_key:
+    try:
+        api_key = st.secrets["GROQ_API_KEY"]
+    except Exception:
+        api_key = None
 
 st.title("AI Meeting Notes to Action Items Agent")
 st.write("Convert meeting notes into decisions and action items.")
 
+# Check API key
 if not api_key:
-    st.error("Groq API key not found. Please check your .env file.")
+    st.error("Groq API key not found. Please add it in Streamlit Secrets.")
     st.stop()
 
+# Connect to Groq
 client = Groq(api_key=api_key)
 
 # Store chat history
 if "chat_history" not in st.session_state:
     st.session_state["chat_history"] = []
+
+# Store created tasks
+if "tasks" not in st.session_state:
+    st.session_state["tasks"] = []
 
 # File Upload Feature
 st.subheader("Upload Meeting Transcript")
@@ -49,7 +63,9 @@ transcript = st.text_area(
 # Analyze Meeting
 if st.button("Analyze Meeting"):
     if transcript.strip():
+
         with st.spinner("Analyzing meeting..."):
+
             try:
                 response = client.chat.completions.create(
                     model="openai/gpt-oss-20b",
@@ -58,12 +74,17 @@ if st.button("Analyze Meeting"):
                             "role": "system",
                             "content": """
                             Extract meeting information.
+
                             Return only valid JSON with these keys:
                             summary, decisions, action_items.
+
                             Each action item must contain:
                             task, owner, deadline.
-                            If owner or deadline is missing, write
-                            Not specified. Do not invent information.
+
+                            If owner or deadline is missing,
+                            write Not specified.
+
+                            Do not invent information.
                             """
                         },
                         {
@@ -111,15 +132,17 @@ if st.button("Analyze Meeting"):
                                 f"Missing field: {field}"
                             )
 
+                # Save result
                 st.session_state["result"] = result
                 st.session_state["tasks"] = []
 
-                # Add messages to chat history
+                # Add user message to chat history
                 st.session_state["chat_history"].append({
                     "role": "user",
                     "content": transcript
                 })
 
+                # Add AI response to chat history
                 assistant_message = (
                     f"Meeting Summary:\n{result['summary']}\n\n"
                     f"Decisions:\n{result['decisions']}\n\n"
@@ -133,6 +156,7 @@ if st.button("Analyze Meeting"):
 
             except Exception as e:
                 st.error(f"Error: {e}")
+
     else:
         st.warning("Please enter meeting notes first.")
 
@@ -145,6 +169,7 @@ for message in st.session_state["chat_history"]:
 
 # Display Results
 if "result" in st.session_state:
+
     result = st.session_state["result"]
 
     st.subheader("Meeting Summary")
@@ -168,18 +193,25 @@ if "result" in st.session_state:
             "Status": "Created"
         }
 
+    # Create Tasks Button
     if st.button("Create Tasks"):
+
         if not st.session_state["tasks"]:
+
             for item in result["action_items"]:
+
                 task = create_task(
                     item["task"],
                     item["owner"],
                     item["deadline"]
                 )
+
                 st.session_state["tasks"].append(task)
 
         st.success("Tasks created successfully!")
 
+    # Display Created Tasks
     if st.session_state["tasks"]:
+
         st.subheader("Created Tasks")
         st.write(st.session_state["tasks"])
